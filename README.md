@@ -67,17 +67,65 @@ Before a public release, confirm:
 
 ## Development Setup
 
-Setup instructions should be added once the project’s platform and source files are confirmed.
+This project uses React, TypeScript, Vite, Tailwind CSS, and a Cloudflare Worker for optional server-side website generation.
 
-Document the following for anyone maintaining the project:
+```bash
+npm install
+npm run dev
+npm run lint
+npm run build
+npm run preview
+npm test
+```
 
-- Required development tools and versions.
-- Installation and local preview instructions.
-- Required environment variables, using example values only.
-- AI provider and integration configuration.
-- Testing and deployment procedures.
+`npm run dev` starts Vite only. Requests to the unavailable Worker API use a clearly labeled local template demonstration; this is not live AI generation. `npm run build` writes the frontend to `dist/`.
 
-Never include passwords, API keys, payment credentials, or other secrets in this README or a public repository.
+### Cloudflare Worker generation
+
+The Worker exposes `POST /api/generate` as a server-sent event (SSE) stream. It validates each provider's output as a bounded, typed website document before emitting a final completion event; the frontend changes the preview only after receiving that event. A failed or cancelled generation leaves the previous preview untouched. Image attachments remain local and are not included in API requests.
+
+The default provider order is:
+
+1. **OpenAI Responses API** with `gpt-6.2-sol` as the primary generator.
+2. **Anthropic Messages API** with `claude-sonnet-5-5` as a planning/review provider and generation fallback.
+3. **Cloudflare Workers AI** with `@cf/openai/gpt-oss-120b` as the final fallback.
+
+GPT-6.2 Sol is configured through the OpenAI API, not the Workers AI binding; it is not listed as an available Workers AI model. The Workers AI fallback uses the `AI` binding in `wrangler.toml`. Model IDs, API endpoints, and provider order can be overridden with Worker variables:
+
+| Variable | Default |
+| --- | --- |
+| `OPENAI_MODEL` | `gpt-6.2-sol` |
+| `OPENAI_API_ENDPOINT` | `https://api.openai.com/v1/responses` |
+| `ANTHROPIC_MODEL` | `claude-sonnet-5-5` |
+| `ANTHROPIC_API_ENDPOINT` | `https://api.anthropic.com/v1/messages` |
+| `WORKERS_AI_MODEL` | `@cf/openai/gpt-oss-120b` |
+| `GENERATION_PROVIDER_ORDER` | `openai,anthropic,workers-ai` |
+
+Provider references: [OpenAI Responses API](https://platform.openai.com/docs/api-reference/responses), [Anthropic Messages API](https://docs.anthropic.com/en/api/messages), and [Cloudflare Workers AI GPT-OSS 120B](https://developers.cloudflare.com/workers-ai/models/gpt-oss-120b/).
+
+Only provider keys are secrets; configure them as Cloudflare Worker secrets or in an untracked local `.dev.vars` file. For local live-provider development, create `.dev.vars` with:
+
+```dotenv
+OPENAI_API_KEY="replace-with-a-server-side-key"
+ANTHROPIC_API_KEY="replace-with-a-server-side-key"
+```
+
+Never put credentials in Vite environment variables, frontend code, local storage, logs, or source control. The provider tests use placeholder credentials and mocked responses; they make no provider calls and do not verify live account/model access.
+
+The `AI` binding and `dist/` static-assets binding are declared in `wrangler.toml`. To run the Worker locally, build the assets first and start Wrangler:
+
+```bash
+npm run build
+npm run dev:worker
+```
+
+During local Wrangler development, the Workers AI binding runs remotely and requires Cloudflare authentication (`CLOUDFLARE_API_TOKEN`). The OpenAI and Anthropic secrets are needed only if you choose to exercise those live integrations locally. The frontend uses an explicitly labeled local template demonstration when the Worker is unavailable or no providers are configured; this is not live AI generation.
+
+Provider HTTP requests and stream reads support abort signals. Cloudflare's `AI.run` binding does not expose a per-inference abort signal, so cancelling a request prevents its result from reaching the preview but may not stop an inference already running remotely.
+
+The route rejects cross-origin browser requests, but this is not authentication. This milestone does not implement user/project ownership, rate limits, usage or spending caps, D1/R2/KV persistence, or paid-plan entitlements. Do not expose a live, billable endpoint publicly until access control, quotas, and abuse protections have been implemented and reviewed. No Cloudflare resources are provisioned and no deployment is performed by these commands.
+
+`npm run dev:worker` uses Wrangler local development and does not deploy. No Cloudflare resources are provisioned by this setup. The project is not deployed as part of this milestone.
 
 ## Content Review
 
